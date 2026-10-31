@@ -312,15 +312,8 @@ def calculate_build(
     heat_sink_upgrade = data.item((build.get("upgrades") or {}).get("heatsinks"))
     is_double = "double" in str((heat_sink_upgrade or {}).get("display_name") or "").lower()
     total_heat_sinks = engine_included + installed_heat_sinks
-    dissipation_per_sink = 0.2 if is_double else 0.1
-    # The game data names these `heatdissipation_multiplier` and
-    # `maxheat_multiplier`; `heatloss`/`heatcapacity` appear nowhere in it, so
-    # the earlier names silently multiplied by 1.
-    heat_dissipation = total_heat_sinks * dissipation_per_sink * quirk_multiplier(
-        quirk_lookup, ["heatdissipation_multiplier"]
-    )
-    heat_capacity = (30.0 + total_heat_sinks * (2.0 if is_double else 1.0)) * quirk_multiplier(
-        quirk_lookup, ["maxheat_multiplier"]
+    heat_dissipation, heat_capacity = _heat_system(
+        _heat_sink_item(data, build, heat_sink_upgrade), total_heat_sinks, quirk_lookup
     )
 
     jump_jets = sum(
@@ -398,8 +391,8 @@ def calculate_build(
             "engine_heat_sinks": engine_included,
             "external_heat_sinks": installed_heat_sinks,
             "double": is_double,
-            "dissipation": _round(heat_dissipation, 3),
-            "capacity": _round(heat_capacity, 2),
+            "dissipation": heat_dissipation,
+            "capacity": heat_capacity,
         },
         "firepower": {
             "alpha_damage": _round(alpha, 3),
@@ -416,6 +409,63 @@ def calculate_build(
         "warnings": warnings,
         "valid": not warnings,
     }
+
+
+def _heat_sink_item(
+    data: GameData, build: Dict[str, Any], upgrade: Optional[Dict[str, Any]]
+) -> Optional[Dict[str, Any]]:
+    """The sink whose stats the whole heat system is read from.
+
+    Normally the one the chosen upgrade names, but a build part-way through a
+    change can carry sinks the upgrade does not match yet, so an installed one
+    stands in rather than leaving the mech with no heat system at all.
+    """
+    compatible = data.item(((upgrade or {}).get("stats") or {}).get("compatibleHeatSink"))
+    if I.is_heat_sink(compatible):
+        return compatible
+    for component in (build.get("components") or {}).values():
+        for entry in component.get("items") or ():
+            item = data.item(entry.get("item_id"))
+            if I.is_heat_sink(item):
+                return item
+    for entry in build.get("engine_heat_sinks") or ():
+        item = data.item(entry.get("item_id") if isinstance(entry, dict) else entry)
+        if I.is_heat_sink(item):
+            return item
+    return None
+
+
+def _heat_system(
+    sink: Optional[Dict[str, Any]], total_heat_sinks: int, quirk_lookup: Dict[str, float]
+) -> tuple:
+    """Dissipation per second and heat capacity for a count of heat sinks.
+
+    MWO pools the first ten heat sinks as the engine's own wherever they sit,
+    and they are worth noticeably more than the ones past them — a clan double
+    carries 2.0 heat of capacity inside that pool against 0.5 outside it. The
+    per-sink figures are the item's own `engineCooling`/`cooling` and
+    `engineHeatbase`/`heatbase`, so single, double and clan double all fall out
+    of the data rather than being spelled out here. Ported from
+    `simulationHeatSystemFromSink` in the reference client.
+
+    The capacity quirk scales the 30-point base and the sinks past the tenth,
+    but not the engine pool.
+    """
+    stats = (sink or {}).get("stats") or {}
+    engine_sinks = min(10, total_heat_sinks)
+    external_sinks = max(0, total_heat_sinks - 10)
+    capacity_quirk = quirk_multiplier(quirk_lookup, ["maxheat_multiplier"])
+
+    dissipation = (
+        engine_sinks * finite_number(stats.get("engineCooling"))
+        + external_sinks * finite_number(stats.get("cooling"))
+    ) * quirk_multiplier(quirk_lookup, ["heatdissipation_multiplier"])
+    capacity = (
+        30.0 * capacity_quirk
+        + engine_sinks * abs(finite_number(stats.get("engineHeatbase")))
+        + external_sinks * abs(finite_number(stats.get("heatbase"))) * capacity_quirk
+    )
+    return _round(dissipation, 3), _round(capacity, 2)
 
 
 def _weapon_metrics(

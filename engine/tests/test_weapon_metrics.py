@@ -2,9 +2,10 @@
 
 The reference case is the Hellbringer HBR-AH missile boat shared as MechDB build
 `5cd87023_HBR-AH`, which reads FIREPOWER 120.0, DPS (SUS/MAX) 11.0 / 35.6,
-HEAT EFFICIENCY 31% and ALPHA HEAT 30.6. Its pods, weapons, ammo and heat sinks
-are reproduced below; armor is left at stock, since none of these figures
-depend on it.
+HEAT CAPACITY 52.0, HEAT EFFICIENCY 31% and ALPHA HEAT 30.6 (59%). Its pods,
+weapons, ammo and heat sinks
+are reproduced below; armor is left at stock, since none of
+these figures depend on it.
 """
 import pytest
 
@@ -70,9 +71,12 @@ def test_reference_build_matches_mechdb(srm_hellbringer):
     assert result["weapons"]["dps"] == 35.56
     # Fourteen double heat sinks shedding 0.2/s against 9.07 heat per second.
     assert result["heat"]["dissipation"] == 2.8
+    assert result["heat"]["capacity"] == 52.0
     assert result["weapons"]["hps"] == 9.07
     assert result["weapons"]["heat_efficiency"] == 30.9
     assert result["weapons"]["sustained_dps"] == 10.98
+    # MechDB rounds this one to 59%.
+    assert result["weapons"]["alpha_heat_percent"] == 58.8
 
 
 def test_sustained_dps_is_dps_at_heat_efficiency(srm_hellbringer):
