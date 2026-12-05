@@ -59,6 +59,7 @@ def calculate_build(
     alpha = 0.0
     # Kept so the rate metrics can time every weapon once the heat system is known.
     weapon_items: List[Dict[str, Any]] = []
+    jump_jet_items: List[Dict[str, Any]] = []
     ammo_shots = 0.0
     armor_points = 0
     installed_heat_sinks = 0
@@ -156,6 +157,8 @@ def calculate_build(
                 ammo_shots += W.effective_ammo_shots(item, quirks)
             if I.is_heat_sink(item):
                 installed_heat_sinks += 1
+            if I.is_jump_jet(item):
+                jump_jet_items.append(item)
             usage["fixed_items"].append(dict(_describe_item(data, item), source=source))
 
         side_engine_slots = I.engine_side_slots(engine) if name in ENGINE_SIDE_COMPONENTS else 0
@@ -206,6 +209,8 @@ def calculate_build(
                 ammo_shots += W.effective_ammo_shots(item, quirks)
             if I.is_heat_sink(item):
                 installed_heat_sinks += 1
+            if I.is_jump_jet(item):
+                jump_jet_items.append(item)
             usage["items"].append(
                 dict(
                     _describe_item(data, item),
@@ -316,12 +321,9 @@ def calculate_build(
         _heat_sink_item(data, build, heat_sink_upgrade), total_heat_sinks, quirk_lookup
     )
 
-    jump_jets = sum(
-        1
-        for usage in components.values()
-        for item in usage["items"]
-        if item.get("item_type") == "jumpjet"
-    )
+    # Omnipods can carry jump jets of their own, so the chassis' fixed equipment
+    # counts towards the total as much as anything the pilot bolted on.
+    jump_jets = len(jump_jet_items)
     jump_jet_slot_bonus = sum(
         max(0.0, finite_number(quirk.get("value")))
         for quirk in quirks
