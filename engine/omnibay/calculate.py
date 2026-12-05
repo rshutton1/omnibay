@@ -32,6 +32,10 @@ from omnibay.quirks import (
 )
 
 
+# Gravity, for the jump arc. The game's own figure, not 9.81.
+JUMP_GRAVITY = 9.8
+
+
 def _round(value: float, places: int = 3) -> float:
     return round(value + 0.0, places)
 
@@ -405,12 +409,52 @@ def calculate_build(
         ),
         "movement": _movement(definition, engine, max_tons, quirk_lookup),
         "engine": _describe_engine(engine),
-        "jump_jets": {"installed": jump_jets, "limit": jump_jet_limit},
+        "jump_jets": {
+            "installed": jump_jets,
+            "limit": jump_jet_limit,
+            "height": _jump_jet_height(jump_jet_items, max_tons),
+        },
         "components": components,
         "quirks": quirks,
         "warnings": warnings,
         "valid": not warnings,
     }
+
+
+def _jump_jet_height(items: List[Dict[str, Any]], max_tons: float) -> float:
+    """How high the mech gets off the ground, in metres.
+
+    The jets accelerate the chassis for as long as they burn, then it coasts to
+    an apex. All of it is carried by the chassis' tonnage, which is why the same
+    jets lift a light far higher than an assault, and why this is the figure
+    that decides whether another jet is worth its ton.
+
+    A mech's jump jets are always of one class, since the game picks the class
+    by chassis tonnage, so the burn profile is read off the first of them.
+
+    Ported from `calcJumpHeight` in MechDB, which this reproduces exactly on
+    every build checked. Note that MechDB leaves jump jet quirks out of the
+    figure even where it lists them, and so does this: a Highlander HGN-732
+    reads 49.7m there with `jumpjets_initialthrust_multiplier` +200% on it.
+    """
+    if not items or max_tons <= 0:
+        return 0.0
+
+    stats = items[0].get("stats") or {}
+    count = len(items)
+    thrust = finite_number(stats.get("boost_z"))
+    initial_thrust = finite_number(stats.get("boost_instant"))
+    burn = finite_number(stats.get("duration"))
+
+    # The mech is still climbing when the jets cut out, so the apex lands a
+    # little after the burn ends; that extra stretch is the coast.
+    apex = burn + 0.8 * count * burn * thrust / (4 * JUMP_GRAVITY * max_tons)
+    coast = apex - burn
+    climb = (
+        burn * initial_thrust + 0.8 * burn * count * thrust * (apex - burn / 2)
+    ) / max_tons
+
+    return _round(climb - 2 * JUMP_GRAVITY * coast ** 2, 2)
 
 
 def _heat_sink_item(

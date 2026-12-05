@@ -55,7 +55,11 @@ const general = computed<{ label: string; value: string; hint?: string }[]>(() =
   },
   {
     label: 'Jump jets',
-    value: `${props.result.jump_jets.installed} / ${props.result.jump_jets.limit}`,
+    value: props.result.jump_jets.installed
+      ? `${props.result.jump_jets.installed} / ${props.result.jump_jets.limit} (${props.result.jump_jets.height.toFixed(1)}m)`
+      : `${props.result.jump_jets.installed} / ${props.result.jump_jets.limit}`,
+    // Tonnage carries the whole arc, so the same jets lift a light much higher
+    hint: props.result.jump_jets.installed ? 'peak height of a jump' : undefined,
   },
   { label: 'Chassis', value: props.result.mech.is_omnimech ? 'Omnimech' : 'Battlemech' },
 ])

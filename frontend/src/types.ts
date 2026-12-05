@@ -190,7 +190,12 @@ export interface CalcResult {
     speed: number
     reverse_speed: number
   }
-  jump_jets: { installed: number; limit: number }
+  jump_jets: {
+    installed: number
+    limit: number
+    /** Peak height of a jump, in metres. 0 with no jets installed. */
+    height: number
+  }
   components: Record<string, ComponentResult>
   quirks: Quirk[]
   warnings: string[]
