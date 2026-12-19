@@ -69,7 +69,7 @@ const firepower = computed<{ label: string; value: string; hint?: string }[]>(()
   {
     label: 'DPS',
     value: `${props.result.weapons.sustained_dps.toFixed(1)} / ${props.result.weapons.dps.toFixed(1)}`,
-    hint: 'sustained / maximum — sustained is the maximum throttled to what the heat sinks carry',
+    hint: 'sustained / maximum — sustained spends the heat budget on the most efficient weapons first',
   },
   {
     label: 'Alpha heat',

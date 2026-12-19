@@ -514,6 +514,34 @@ def _heat_system(
     return _round(dissipation, 3), _round(capacity, 2)
 
 
+def _sustained_dps(rates: List[Dict[str, float]], dissipation: float) -> float:
+    """Damage the mech can keep putting out indefinitely.
+
+    The heat sinks are a budget, and it is spent on the most heat-efficient
+    weapons first: every weapon that fits inside what is left of the budget
+    fires on cooldown, the first one that does not fit is throttled to whatever
+    remains, and the rest stay cold. A mixed loadout therefore sustains more
+    than a flat throttle would suggest, because the efficient guns keep running
+    while only the hot ones are held back. Ported from `calcSustainedDps` in
+    MechDB.
+    """
+    budget = dissipation
+    total = 0.0
+
+    for rate in sorted(rates, key=lambda rate: rate["dph"], reverse=True):
+        if budget >= rate["hps"]:
+            # Free of charge, or paid for in full.
+            total += rate["dps"]
+            budget -= rate["hps"]
+        elif budget > 0:
+            total += rate["dps"] * budget / rate["hps"]
+            break
+        else:
+            break
+
+    return total
+
+
 def _weapon_metrics(
     data: GameData,
     weapon_items: List[Dict[str, Any]],
@@ -525,18 +553,16 @@ def _weapon_metrics(
     """How fast the loadout puts out damage, and whether it can keep that up.
 
     `dps` is every weapon firing the moment it comes off cooldown, which is only
-    sustainable while the heat sinks keep up. Heat efficiency is the share of the
-    loadout's heat per second the mech can actually dissipate, so `sustained_dps`
-    is `dps` scaled by it. Ported from `mechSummaryWeaponMetrics` in the
-    reference client.
+    sustainable while the heat sinks keep up; `sustained_dps` is what survives
+    the heat budget. Heat efficiency is the share of the loadout's heat per
+    second the mech can actually dissipate.
 
     Alpha heat here is the quirk-aware, weapons-only total — unlike
     `heat.alpha_heat`, which counts raw item heat across the whole build and is
     held to reference parity.
     """
     alpha_heat = 0.0
-    dps = 0.0
-    hps = 0.0
+    rates: List[Dict[str, float]] = []
 
     for item in weapon_items:
         expected = WS.weapon_expected_cooldown(item, quirks, modules)
@@ -545,11 +571,23 @@ def _weapon_metrics(
             expected if expected is not None else WS.weapon_timing(item, quirks, modules)["cycle"],
         )
         item_heat = WS.weapon_heat(data, item, quirks)
+        damage = W.weapon_total_damage(data, item, True, modules)
         alpha_heat += item_heat
-        dps += W.weapon_total_damage(data, item, True, modules) / cycle
-        # Machine guns, rotaries and beam lasers state their heat per second
-        # already, so dividing by the cycle would count the cooldown twice.
-        hps += item_heat if WS.is_continuous_per_second(item) else item_heat / cycle
+        rates.append(
+            {
+                "dps": damage / cycle,
+                # Machine guns, rotaries and beam lasers state their heat per
+                # second already, so dividing by the cycle would count the
+                # cooldown twice.
+                "hps": item_heat if WS.is_continuous_per_second(item) else item_heat / cycle,
+                # Damage per unit of heat, which is the order the heat budget is
+                # spent in. A weapon that costs nothing goes first.
+                "dph": damage / item_heat if item_heat > 0 else float("inf"),
+            }
+        )
+
+    dps = sum(rate["dps"] for rate in rates)
+    hps = sum(rate["hps"] for rate in rates)
 
     # A loadout that generates no more heat than it sheds runs flat out. The
     # epsilon keeps one that matches its cooling exactly from reading 99.9%.
@@ -565,7 +603,7 @@ def _weapon_metrics(
             _round(alpha_heat / heat_capacity * 100, 1) if heat_capacity > 0 else 0.0
         ),
         "dps": _round(dps, 2),
-        "sustained_dps": _round(dps * efficiency / 100, 2),
+        "sustained_dps": _round(_sustained_dps(rates, dissipation), 2),
         "hps": _round(hps, 2),
         "heat_efficiency": _round(efficiency, 1),
     }

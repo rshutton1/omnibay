@@ -79,7 +79,12 @@ def test_reference_build_matches_mechdb(srm_hellbringer):
     assert result["weapons"]["alpha_heat_percent"] == 58.8
 
 
-def test_sustained_dps_is_dps_at_heat_efficiency(srm_hellbringer):
+def test_a_uniform_loadout_sustains_a_flat_share_of_its_rate(srm_hellbringer):
+    """Ten identical C-SRM 6: dividing the heat budget by efficiency is all there is.
+
+    Spending it most-efficient-first only beats a flat throttle when the
+    weapons differ, which `test_a_mixed_loadout_beats_a_flat_throttle` covers.
+    """
     weapons = srm_hellbringer["weapons"]
     # Both sides are rounded for display, so this agrees to within a rounding step.
     assert weapons["sustained_dps"] == pytest.approx(
@@ -143,3 +148,60 @@ def test_a_volley_weapon_is_timed_by_its_whole_burst(data):
     weapons = calculate_build(data, mech, build_from_stock_loadout(data, mech))["weapons"]
 
     assert weapons["dps"] == round(5 * 10 / 4.2 + 3 * 7 / 3.8, 2) == 17.43
+
+
+def test_sustained_dps_matches_mechdb(data):
+    """MechDB's own figures, read off the imported build.
+
+    Each build mixes weapon classes, which is where spending the heat budget
+    on the efficient guns first pulls away from a flat throttle: the Atlas
+    keeps its AC/20 running and holds back the lasers.
+    """
+    expected = {
+        "as7-d": 14.1,
+        "jr7-d": 5.3,
+        "vpr-prime": 7.1,
+        "tbr-s": 14.9,
+        "nva-prime": 5.5,
+    }
+    for reference, want in expected.items():
+        mech = data.mech_by_name(reference)
+        build = build_from_stock_loadout(data, mech)
+        weapons = calculate_build(data, mech, build)["weapons"]
+        assert round(weapons["sustained_dps"], 1) == want, reference
+
+
+def test_a_mixed_loadout_beats_a_flat_throttle(data):
+    """The Atlas is the case that exposed the old formula.
+
+    Throttling everything equally gave 10.6; keeping the AC/20 — far and away
+    its best damage per heat — at full rate and holding back the four medium
+    lasers instead gives the 14.1 MechDB shows.
+    """
+    mech = data.mech_by_name("as7-d")
+    build = build_from_stock_loadout(data, mech)
+    weapons = calculate_build(data, mech, build)["weapons"]
+
+    flat = weapons["dps"] * weapons["heat_efficiency"] / 100
+    assert round(flat, 1) == 10.6
+    assert weapons["sustained_dps"] > flat
+    assert round(weapons["sustained_dps"], 1) == 14.1
+
+
+def test_a_weapon_that_costs_no_heat_always_fires(data):
+    """The Viper's machine guns are free, so they fire however hot the mech is."""
+    mech = data.mech_by_name("vpr-prime")
+    build = build_from_stock_loadout(data, mech)
+    weapons = calculate_build(data, mech, build)["weapons"]
+
+    # Two C-Machine Guns at 0 heat; the budget never reaches them in a flat
+    # throttle but they cost nothing, so they are counted in full.
+    assert weapons["heat_efficiency"] < 100
+    assert round(weapons["sustained_dps"], 1) == 7.1
+
+
+def test_a_loadout_within_its_cooling_sustains_everything(data):
+    """One micro laser on a Dire Wolf: the budget covers it, so nothing is held back."""
+    weapons = metrics_of(data, "dwf-prime", {"left_arm": (None, [C_ER_MICRO_LASER])})["weapons"]
+
+    assert weapons["sustained_dps"] == weapons["dps"]
