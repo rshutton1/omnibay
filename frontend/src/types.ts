@@ -227,6 +227,17 @@ export interface UpgradeOption {
   stats: Record<string, number | string>
 }
 
+/** One swappable omnipod, as `get_omnipods` lists it. */
+export interface OmnipodOption {
+  id: number
+  /** The variant the pod comes from, e.g. `tbr-a`. */
+  set: string
+  component: string
+  /** `slots` is how many weapons of that type the hardpoint takes. */
+  hardpoints: { type: string; slots: number }[]
+  quirks: Quirk[]
+}
+
 export interface BuildResponse {
   build: BuildState
   result: CalcResult

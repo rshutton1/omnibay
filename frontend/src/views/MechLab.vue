@@ -272,6 +272,8 @@ const armorPct = computed(() =>
               :component="store.result.components[name]"
               :has-rear-armor="hasRearArmor(name)"
               :targeted="targets.includes(name)"
+              :pods="store.omnipods[name]"
+              @set-omnipod="(podId) => store.setOmnipod(name, podId)"
               @remove-item="(index) => store.removeItem(name, index)"
               @set-armor="(value, rear) => store.setArmor(name, value, rear)"
               @lift-item="onLiftItem"

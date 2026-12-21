@@ -7,7 +7,14 @@ import { defineStore } from 'pinia'
 import { engine } from '@/engine/client'
 import { bootEngine } from '@/engine/runtime'
 import { decodeSkills, encodeSkills } from '@/share'
-import type { BuildState, CalcResult, EquipmentItem, MechDetail, UpgradeOption } from '@/types'
+import type {
+  BuildState,
+  CalcResult,
+  EquipmentItem,
+  MechDetail,
+  OmnipodOption,
+  UpgradeOption,
+} from '@/types'
 import type { SkillTree } from '@/types.skills'
 
 /** Every skill node name. The graph is the same for every mech, so fetch it once. */
@@ -36,6 +43,8 @@ interface State {
   exportedCode: string | null
   skillTree: SkillTree | null
   skillsLoading: boolean
+  /** Swappable pods per component; empty for battlemechs. */
+  omnipods: Record<string, OmnipodOption[]>
 }
 
 export const useMechlabStore = defineStore('mechlab', {
@@ -50,6 +59,7 @@ export const useMechlabStore = defineStore('mechlab', {
     exportedCode: null,
     skillTree: null,
     skillsLoading: false,
+    omnipods: {},
   }),
 
   getters: {
@@ -85,7 +95,7 @@ export const useMechlabStore = defineStore('mechlab', {
         this.mech = mech
         this.build = stock.build
         this.result = stock.result
-        await this.ensureCatalogue()
+        await Promise.all([this.ensureCatalogue(), this.loadOmnipods()])
         this.skillTree = null
       } catch (error) {
         this.error = error instanceof Error ? error.message : String(error)
@@ -100,6 +110,22 @@ export const useMechlabStore = defineStore('mechlab', {
       const catalogue = await engine.catalogue()
       this.equipment = catalogue.equipment
       this.upgrades = catalogue.upgrades
+    },
+
+    /**
+     * The pods this mech's chassis can mount. The centre torso is left out:
+     * MWO welds it to the variant, so it is not the pilot's to swap.
+     */
+    async loadOmnipods() {
+      this.omnipods = {}
+      if (!this.mech?.is_omnimech) return
+      const { components } = await engine.omnipods(this.mech.name)
+      const byComponent: Record<string, OmnipodOption[]> = {}
+      for (const [name, pods] of Object.entries(components)) {
+        if (name === 'centre_torso' || pods.length < 2) continue
+        byComponent[name] = [...pods].sort((a, b) => a.set.localeCompare(b.set))
+      }
+      this.omnipods = byComponent
     },
 
     /**
@@ -302,9 +328,37 @@ export const useMechlabStore = defineStore('mechlab', {
       this.recalculate()
     },
 
-    setOmnipod(component: string, podId: number | null) {
+    /**
+     * Swap the pod in one component.
+     *
+     * Weapons the new pod has no hardpoint for are taken out, newest first, as
+     * the game's own lab does; everything else stays and the engine flags any
+     * slot overflow.
+     */
+    setOmnipod(component: string, podId: number) {
       if (!this.build) return
-      this.build.components[component].omnipod = podId
+      const target = this.build.components[component]
+      if (!target || target.omnipod === podId) return
+      target.omnipod = podId
+      this.recalculate()
+
+      // Recalculating replaces the build, so re-read the component from it.
+      const current = this.build.components[component]
+      const calculated = this.result?.components[component]
+      if (!current || !calculated) return
+      const excess: Record<string, number> = {}
+      for (const [type, used] of Object.entries(calculated.hardpoints)) {
+        const over = used - (calculated.hardpoint_capacity[type] ?? 0)
+        if (over > 0) excess[type] = over
+      }
+      if (!Object.keys(excess).length) return
+      for (let index = calculated.items.length - 1; index >= 0; index--) {
+        const type = calculated.items[index].hardpoint_type
+        if (excess[type] > 0) {
+          current.items.splice(index, 1)
+          excess[type]--
+        }
+      }
       this.recalculate()
     },
 
@@ -334,6 +388,7 @@ export const useMechlabStore = defineStore('mechlab', {
         this.result = response.result
         this.exportedCode = code
         this.skillTree = null
+        await this.loadOmnipods()
         return response.mech.name
       } catch (error) {
         this.error = error instanceof Error ? error.message : String(error)
