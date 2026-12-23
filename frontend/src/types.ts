@@ -125,6 +125,8 @@ export interface ComponentResult {
   free_slots: number
   hardpoints: Record<string, number>
   hardpoint_capacity: Record<string, number>
+  /** Whether an ECM suite can go here. */
+  ecm: boolean
   armor: number
   rear_armor: number
   max_armor: number
@@ -153,6 +155,8 @@ export interface CalcResult {
     weight_class: string
     max_tons: number
     is_omnimech: boolean
+    /** Whether the chassis takes MASC. */
+    masc: boolean
   }
   tonnage: {
     max: number
@@ -239,6 +243,10 @@ export interface EquipmentItem {
   category: string
   /** Shelf in the catalogue: weapon/ammo class, or `ecm` / `sensor` / `misc` for equipment. */
   group: string
+  /** Part of a particular mech; never the pilot's to install. */
+  built_in: boolean
+  /** `[from, below]` chassis tonnage the item is made for, if limited. */
+  tons_range: [number, number] | null
   stats: Record<string, number | string>
 }
 

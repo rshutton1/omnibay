@@ -101,6 +101,7 @@ def calculate_build(
         )
 
     components: Dict[str, Dict[str, Any]] = {}
+    ecm_components = B.ecm_components(data, mech, build)
 
     for name in COMPONENT_ORDER:
         comp_def = (definition.get("components") or {}).get(name) or {}
@@ -115,6 +116,7 @@ def calculate_build(
             "slots": 0,
             "hardpoints": {},
             "hardpoint_capacity": {},
+            "ecm": name in ecm_components,
             "armor": max(0, int(finite_number(build_comp.get("armor")))),
             "rear_armor": max(0, int(finite_number(build_comp.get("rear_armor")))),
             "max_armor": B.base_max_armor(mech, name),
@@ -365,6 +367,7 @@ def calculate_build(
             "weight_class": mech.get("weight_class"),
             "max_tons": max_tons,
             "is_omnimech": B.has_fixed_omnipods(data, mech),
+            "masc": B.can_equip_masc(mech),
         },
         "tonnage": {
             "max": _round(max_tons, 2),

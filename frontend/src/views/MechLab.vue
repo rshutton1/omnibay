@@ -172,6 +172,7 @@ function targetsForPayload(payload: DragPayload): string[] {
     .filter((component) => {
       if (payload.origin?.component === component.name) return true
       if (component.free_slots < Math.max(1, payload.slots)) return false
+      if (item?.category === 'ecm' && !component.ecm) return false
       if (!hardpointType) return true
       const capacity = component.hardpoint_capacity[hardpointType] ?? 0
       const used = component.hardpoints[hardpointType] ?? 0
@@ -301,6 +302,7 @@ const armorPct = computed(() =>
         :build="store.build"
         :result="store.result"
         :faction="store.mech.faction"
+        :engine-range="store.mech.engine_range"
         @install="store.addItem"
         @hover-targets="(components) => (targets = components)"
         @lift-item="onLiftItem"

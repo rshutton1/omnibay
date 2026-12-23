@@ -60,16 +60,12 @@ def _capabilities(
     values = quirk_values(quirks)
 
     mounts: Dict[str, Dict[str, int]] = {}
-    ecm = _flag(stats, "CanEquipECM")
     for name, component in definition["components"].items():
         for hardpoint in component["hardpoints"]:
             hp_type = I.hardpoint_type(hardpoint)
             if hp_type:
                 places = mounts.setdefault(hp_type, {})
                 places[name] = places.get(name, 0) + I.hardpoint_slots(hardpoint)
-        # ECM is a flag on whichever component, or pod, has room for the suite.
-        pod = data.omnipod(((build.get("components") or {}).get(name) or {}).get("omnipod"))
-        ecm = ecm or _flag(component, "CanEquipECM") or _flag(pod or {}, "CanEquipECM")
 
     max_tons = finite_number(stats.get("MaxTons"))
     top_speed = (
@@ -83,8 +79,8 @@ def _capabilities(
 
     return {
         "mounts": mounts,
-        "ecm": ecm,
-        "masc": _flag(stats, "CanEquipMASC"),
+        "ecm": bool(B.ecm_components(data, mech, build)),
+        "masc": B.can_equip_masc(mech),
         # Pods bring their own jets, and raise the limit to match with a quirk.
         "jump_jets": int(
             finite_number(stats.get("MaxJumpJets"))
@@ -121,14 +117,6 @@ def _searchable_quirks(
         better = min if lower_is_better else max
         values[key] = better(values[key], value) if key in values else value
     return values
-
-
-def _flag(source: Dict[str, Any], name: str) -> bool:
-    """Read a capability flag, whose capitalisation the game files vary."""
-    wanted = name.lower()
-    return any(
-        str(key).lower() == wanted and finite_number(value) > 0 for key, value in source.items()
-    )
 
 
 def _variant_type(stats: Dict[str, Any]) -> str:
