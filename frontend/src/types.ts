@@ -15,6 +15,28 @@ export interface MechSummary {
   engine_range: [number, number]
 }
 
+/** A quirk the browser can search for. Values are in the unit it is shown in. */
+export interface QuirkOption {
+  label: string
+  percent: boolean
+  /** Heat, cooldown and the like, where a negative value is the good one. */
+  lower_is_better: boolean
+}
+
+/** A browse entry: the summary plus what it can be filtered on, as shipped. */
+export interface MechIndexEntry extends MechSummary {
+  /** Weapon capacity by hardpoint type, then by component. */
+  mounts: Record<string, Record<string, number>>
+  ecm: boolean
+  masc: boolean
+  /** Kph with the largest engine the chassis takes, before pilot skills. */
+  top_speed: number
+  /** `standard`, `hero`, `champion`, `special`, ... */
+  variant_type: string
+  /** Values keyed by position in the index's quirk list. */
+  quirks: Record<string, number>
+}
+
 export interface Hardpoint {
   ID?: number
   Type?: number

@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(ROOT, "engine"))
 
 from omnibay import bridge  # noqa: E402
 from omnibay.loader import GameData  # noqa: E402
+from omnibay.search import add_search_fields  # noqa: E402
 
 # Only the files the engine actually reads at runtime. Localization (1.6 MB)
 # stays out until the UI needs it; the loader treats it as optional.
@@ -93,9 +94,11 @@ def main() -> int:
 
     # Precomputed so the mech browser needs no Python at all.
     data = GameData(data_source)
+    mechs, quirks = add_search_fields(data, bridge.mech_index(data))
     index = {
         "meta": bridge.summary_payload(data),
-        "mechs": bridge.mech_index(data),
+        "quirks": quirks,
+        "mechs": mechs,
     }
     index_path = os.path.join(args.out, "mech-index.json")
     with open(index_path, "w", encoding="utf-8") as handle:

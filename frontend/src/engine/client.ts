@@ -10,8 +10,10 @@ import type {
   BuildState,
   EquipmentItem,
   MechDetail,
+  MechIndexEntry,
   MechSummary,
   OmnipodOption,
+  QuirkOption,
   UpgradeOption,
 } from '@/types'
 import { callEngine, callEngineSync } from './runtime'
@@ -25,7 +27,8 @@ export interface MechIndex {
     weight_classes: string[]
     generated_from: string
   }
-  mechs: MechSummary[]
+  quirks: QuirkOption[]
+  mechs: MechIndexEntry[]
 }
 
 let indexPromise: Promise<MechIndex> | null = null
