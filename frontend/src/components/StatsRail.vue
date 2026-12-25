@@ -154,6 +154,35 @@ const firepower = computed<{ label: string; value: string; hint?: string }[]>(()
       </dl>
     </section>
 
+    <section v-if="result.ammo.length" class="panel clip block">
+      <h3 class="rail-heading">Ammo</h3>
+      <table class="ammo">
+        <thead>
+          <tr>
+            <th>Weapon</th>
+            <th class="num">Rounds</th>
+            <th class="num" title="full alphas the magazine supports">Shots</th>
+            <th class="num">Damage</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="row in result.ammo"
+            :key="row.id"
+            :class="[`cat-${row.category}`, { dry: row.rounds === 0 }]"
+          >
+            <td class="name">
+              {{ row.display_name
+              }}<span v-if="row.count > 1" class="faint"> &times;{{ row.count }}</span>
+            </td>
+            <td class="mono num">{{ row.rounds ?? '—' }}</td>
+            <td class="mono num">{{ row.shots ?? '—' }}</td>
+            <td class="mono num">{{ row.damage ?? '—' }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
     <section v-if="result.quirks.length" class="panel clip block">
       <h3 class="rail-heading">Quirks ({{ result.quirks.length }})</h3>
       <dl class="quirks">
@@ -255,5 +284,48 @@ dd {
   max-height: 320px;
   overflow-y: auto;
   font-size: 10px;
+}
+
+.ammo {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.ammo th {
+  text-align: left;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.66rem;
+  color: var(--text-faint);
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.ammo .num {
+  text-align: right;
+}
+
+.ammo td {
+  padding: 0.2rem 0 0.2rem 0.5rem;
+  white-space: nowrap;
+}
+
+.ammo td:first-child {
+  padding-left: 0;
+}
+
+/* The weapon carries its category colour, as it does in the equipment tiles. */
+.ammo .name {
+  color: var(--tone, var(--text));
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A magazine-fed weapon with nothing to feed it. */
+.ammo tr.dry td {
+  color: var(--warn);
 }
 </style>

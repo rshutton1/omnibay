@@ -190,6 +190,21 @@ export interface CalcResult {
     speed: number
     reverse_speed: number
   }
+  /** One row per weapon, in mount order; ammo-less weapons carry nulls. */
+  ammo: {
+    id: number
+    display_name: string
+    /** Drives the row's colour, same palette as the equipment tiles. */
+    category: string
+    /** How many of this weapon are mounted; the row covers all of them. */
+    count: number
+    /** Rounds carried, this weapon's share of any pool it shares. */
+    rounds: number | null
+    /** Full alphas the pool supports — equal for weapons sharing a pool. */
+    shots: number | null
+    /** What those rounds are worth in damage. */
+    damage: number | null
+  }[]
   jump_jets: {
     installed: number
     limit: number

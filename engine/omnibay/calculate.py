@@ -64,6 +64,10 @@ def calculate_build(
     # Kept so the rate metrics can time every weapon once the heat system is known.
     weapon_items: List[Dict[str, Any]] = []
     jump_jet_items: List[Dict[str, Any]] = []
+    # The ammo table needs AMS as well, which the rate metrics leave out, and
+    # the magazines themselves to pool.
+    armed_items: List[Dict[str, Any]] = []
+    ammo_items: List[Dict[str, Any]] = []
     ammo_shots = 0.0
     armor_points = 0
     installed_heat_sinks = 0
@@ -154,11 +158,14 @@ def calculate_build(
             mount = I.equipment_hardpoint_type(item)
             if mount:
                 usage["hardpoints"][mount] = usage["hardpoints"].get(mount, 0) + 1
+            if I.is_weapon(item):
+                armed_items.append(item)
             if I.is_weapon(item) and not I.is_ams_weapon(item):
                 alpha += W.weapon_total_damage(data, item, True, modules)
                 weapon_items.append(item)
             if I.is_ammo(item):
                 ammo_shots += W.effective_ammo_shots(item, quirks)
+                ammo_items.append(item)
             if I.is_heat_sink(item):
                 installed_heat_sinks += 1
             if I.is_jump_jet(item):
@@ -206,11 +213,14 @@ def calculate_build(
             mount = I.equipment_hardpoint_type(item)
             if mount:
                 usage["hardpoints"][mount] = usage["hardpoints"].get(mount, 0) + 1
+            if I.is_weapon(item):
+                armed_items.append(item)
             if I.is_weapon(item) and not I.is_ams_weapon(item):
                 alpha += W.weapon_total_damage(data, item, True, modules)
                 weapon_items.append(item)
             if I.is_ammo(item):
                 ammo_shots += W.effective_ammo_shots(item, quirks)
+                ammo_items.append(item)
             if I.is_heat_sink(item):
                 installed_heat_sinks += 1
             if I.is_jump_jet(item):
@@ -407,6 +417,7 @@ def calculate_build(
         "weapons": _weapon_metrics(
             data, weapon_items, quirks, modules, heat_dissipation, heat_capacity
         ),
+        "ammo": _ammo_table(data, armed_items, ammo_items, quirks, modules, build),
         "movement": _movement(definition, engine, max_tons, quirk_lookup),
         "engine": _describe_engine(engine),
         "jump_jets": {
@@ -512,6 +523,120 @@ def _heat_system(
         + external_sinks * abs(finite_number(stats.get("heatbase"))) * capacity_quirk
     )
     return _round(dissipation, 3), _round(capacity, 2)
+
+
+def _ammo_pool(item: Optional[Dict[str, Any]], artemis: bool) -> str:
+    """Which magazine a launcher draws from.
+
+    Artemis-guided missiles take their own ammo, so the upgrade moves a whole
+    missile loadout onto a different pool.
+    """
+    stats = (item or {}).get("stats") or {}
+    if artemis:
+        guided = str(stats.get("artemisAmmoType") or "")
+        if guided:
+            return guided
+    return str(stats.get("ammoType") or "")
+
+
+def _ammo_table(
+    data: GameData,
+    armed_items: List[Dict[str, Any]],
+    ammo_items: List[Dict[str, Any]],
+    quirks: List[Dict[str, Any]],
+    modules: List[Dict[str, Any]],
+    build: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """What each weapon that needs ammo is actually carrying.
+
+    A single total hides the question that matters, which is which gun runs dry
+    first. Weapons sharing a magazine drain it together, so the rounds are
+    split between them in proportion to what one alpha of each costs, and every
+    weapon on that pool reports the same number of shots — a mech with an
+    LRM 10 and an LRM 20 empties both at the same moment.
+
+    AMS is included, unlike everywhere else in this module: it eats ammo like
+    anything else, and running it dry is a real cost. Ported from
+    `calcAmmoAmounts` in MechDB.
+    """
+    artemis = bool((build.get("upgrades") or {}).get("artemis"))
+
+    pools: Dict[str, float] = {}
+    for item in ammo_items:
+        kind = str((item.get("stats") or {}).get("type") or "")
+        pools[kind] = pools.get(kind, 0.0) + W.effective_ammo_shots(item, quirks)
+
+    # Grouped by item, so four of the same launcher are one row. Insertion
+    # order keeps the table in the order the build mounts them. Weapons that
+    # need no ammo are listed too, with nothing in the ammo columns, so the
+    # table doubles as the armament at a glance.
+    groups: Dict[Any, List[Dict[str, Any]]] = {}
+    for item in armed_items:
+        groups.setdefault(item.get("id"), []).append(item)
+
+    # Rounds one alpha of everything on a pool costs.
+    demand: Dict[str, float] = {}
+    for items in groups.values():
+        pool = _ammo_pool(items[0], artemis)
+        if pool:
+            demand[pool] = demand.get(pool, 0.0) + _rounds_per_alpha(items)
+
+    rows = []
+    for items in groups.values():
+        item = items[0]
+        pool = _ammo_pool(item, artemis)
+        total = demand.get(pool) or 0.0
+        row = {
+            "id": item.get("id"),
+            "display_name": I.item_display_name(item),
+            "category": item_category(item),
+            "count": len(items),
+            "rounds": None,
+            "shots": None,
+            "damage": None,
+        }
+        if pool and total:
+            carried = pools.get(pool, 0.0)
+            rounds = _js_round(carried * _rounds_per_alpha(items) / total)
+            row["rounds"] = rounds
+            # The same for every weapon on the pool, because they share it.
+            row["shots"] = _js_round(carried / total)
+            row["damage"] = _js_round(_magazine_damage(data, item, modules, rounds))
+        rows.append(row)
+    return rows
+
+
+def _magazine_damage(
+    data: GameData, item: Dict[str, Any], modules: List[Dict[str, Any]], rounds: int
+) -> float:
+    """What a full magazine of this weapon is worth in damage.
+
+    An AMS states its damage per second of fire rather than per volley, so its
+    rate of fire is what turns it into damage a round. Everything else states
+    one volley, which its missiles or shells divide between them.
+
+    Multiplied before it is divided, which looks arbitrary and is not: at half
+    a point the rounding goes either way, and this is the order the reference
+    uses. An SRM 6 and a pair of SRM 2s both carry 322.5 points of damage in
+    150 rounds, and MechDB shows 322 for the one and 323 for the other purely
+    because of where the floating point lands.
+    """
+    stats = item.get("stats") or {}
+    damage = W.weapon_total_damage(data, item, True, modules)
+    if I.is_ams_weapon(item):
+        return rounds * damage / (finite_number(stats.get("rof")) or 1.0)
+    return rounds * damage / (finite_number(stats.get("numFiring")) or 1.0)
+
+
+def _rounds_per_alpha(items: List[Dict[str, Any]]) -> float:
+    """Rounds one trigger pull of a group of identical weapons costs."""
+    volley = finite_number((items[0].get("stats") or {}).get("numFiring")) or 1.0
+    return volley * len(items)
+
+
+def _js_round(value: float) -> int:
+    """Half up, the way the reference rounds. Python's own round goes to even."""
+    return int(value + 0.5) if value >= 0 else -int(-value + 0.5)
 
 
 # The game's heat model ticks 30 times a second, and so does this simulation.
