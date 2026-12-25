@@ -74,7 +74,7 @@ const firepower = computed<{ label: string; value: string; hint?: string }[]>(()
   {
     label: 'Alpha heat',
     value: `${props.result.weapons.alpha_heat.toFixed(1)} (${props.result.weapons.alpha_heat_percent.toFixed(0)}%)`,
-    hint: 'one alpha strike, and the share of heat capacity it fills',
+    hint: 'peak heat an alpha strike reaches, and the share of capacity it fills — a laser pays its heat out across the burn while the sinks shed it, so the peak sits below the sum',
   },
   {
     label: 'Heat efficiency',

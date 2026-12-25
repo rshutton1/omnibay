@@ -205,3 +205,53 @@ def test_a_loadout_within_its_cooling_sustains_everything(data):
     weapons = metrics_of(data, "dwf-prime", {"left_arm": (None, [C_ER_MICRO_LASER])})["weapons"]
 
     assert weapons["sustained_dps"] == weapons["dps"]
+
+
+def test_alpha_heat_is_the_peak_not_the_sum(data):
+    """MechDB's own figures for builds whose lasers spread their heat.
+
+    A beam pays out across its burn while the sinks shed the whole time, so a
+    laser boat never holds the full total at once: the Atlas' four medium
+    lasers put its peak 2.8 below the 23.2 a flat sum gives.
+    """
+    expected = {
+        "as7-d": 20.4,
+        "vpr-prime": 9.1,
+        "nva-prime": 45.2,
+        "jr7-d": 11.7,
+        "tbr-s": 29.2,
+        "hgn-732": 11.9,
+    }
+    for reference, want in expected.items():
+        mech = data.mech_by_name(reference)
+        build = build_from_stock_loadout(data, mech)
+        assert round(calculate_build(data, mech, build)["weapons"]["alpha_heat"], 1) == want, reference
+
+
+def test_the_peak_falls_below_the_sum_only_for_beam_weapons(data):
+    """The Atlas mixes instant guns with lasers; the Hellbringer boat is all SRMs."""
+    mech = data.mech_by_name("as7-d")
+    build = build_from_stock_loadout(data, mech)
+    atlas = calculate_build(data, mech, build)
+
+    # Raw item heat is 25.8; quirks take it to 23.22, the burn takes it to 20.4.
+    assert atlas["heat"]["alpha_heat"] == 25.8
+    assert round(atlas["weapons"]["alpha_heat"], 1) == 20.4
+
+
+def test_instant_weapons_peak_at_their_full_sum(srm_hellbringer):
+    """Ten C-SRM 6 land together on the first tick, before anything dissipates."""
+    assert srm_hellbringer["weapons"]["alpha_heat"] == 30.6
+
+
+def test_a_rotary_keeps_its_heat_visible(data):
+    """MechDB reads 0.0 alpha heat on this build; that is its bug, not a target.
+
+    It models a rotary autocannon's burn as -1 seconds, which turns the heat
+    negative and clamps the peak to zero. Ours reports the two guns' 3.25/s.
+    """
+    mech = data.mech_by_name("chp-ap")
+    build = build_from_stock_loadout(data, mech)
+    weapons = calculate_build(data, mech, build)["weapons"]
+
+    assert weapons["alpha_heat"] == 6.5

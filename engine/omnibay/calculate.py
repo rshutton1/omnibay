@@ -514,6 +514,44 @@ def _heat_system(
     return _round(dissipation, 3), _round(capacity, 2)
 
 
+# The game's heat model ticks 30 times a second, and so does this simulation.
+HEAT_TICKS_PER_SECOND = 30
+
+
+def _alpha_heat_peak(rates: List[Dict[str, float]], dissipation: float) -> float:
+    """The most heat an alpha strike puts on the mech at once.
+
+    Not simply the sum: a beam weapon pays its heat out across its burn, and
+    the sinks are shedding the whole time, so a loadout of lasers never holds
+    all of it at once. The peak is what matters, because that is what has to
+    fit under the heat cap. Weapons that fire instantly still dump everything
+    on the first tick, where nothing has dissipated yet, so for a loadout of
+    autocannons and missiles the peak is the sum.
+
+    Ported from `calcAlphaHeat` in MechDB, which this reproduces exactly on
+    every build checked, except where MechDB's own handling of machine guns
+    and rotary autocannons collapses to zero — see `_weapon_metrics`.
+    """
+    heat = 0.0
+    peak = 0.0
+    tick = 0
+    firing = True
+
+    while firing:
+        firing = False
+        if heat > 0:
+            heat -= dissipation / HEAT_TICKS_PER_SECOND
+        for rate in rates:
+            burn_ticks = rate["duration"] * HEAT_TICKS_PER_SECOND
+            if burn_ticks > tick or tick == 0:
+                firing = True
+                heat += rate["heat"] if rate["duration"] == 0 else rate["heat"] / burn_ticks
+        peak = max(peak, heat)
+        tick += 1
+
+    return peak
+
+
 def _sustained_dps(rates: List[Dict[str, float]], dissipation: float) -> float:
     """Damage the mech can keep putting out indefinitely.
 
@@ -557,11 +595,14 @@ def _weapon_metrics(
     the heat budget. Heat efficiency is the share of the loadout's heat per
     second the mech can actually dissipate.
 
-    Alpha heat here is the quirk-aware, weapons-only total — unlike
-    `heat.alpha_heat`, which counts raw item heat across the whole build and is
-    held to reference parity.
+    Alpha heat here is the peak an alpha actually reaches, quirk-aware and
+    weapons-only — unlike `heat.alpha_heat`, which is a flat sum of raw item
+    heat across the whole build and is held to reference parity.
+
+    AMS is left out throughout, as it is everywhere else in this block. MechDB
+    counts it in alpha heat, but no build checked has an AMS whose heat changes
+    the figure.
     """
-    alpha_heat = 0.0
     rates: List[Dict[str, float]] = []
 
     for item in weapon_items:
@@ -572,9 +613,13 @@ def _weapon_metrics(
         )
         item_heat = WS.weapon_heat(data, item, quirks)
         damage = W.weapon_total_damage(data, item, True, modules)
-        alpha_heat += item_heat
         rates.append(
             {
+                "heat": item_heat,
+                # How long the heat takes to arrive. Continuous weapons report
+                # 0 here and so land on the first tick, which is what keeps a
+                # rotary autocannon's heat visible at all.
+                "duration": WS.weapon_timing(item, quirks, modules)["duration"],
                 "dps": damage / cycle,
                 # Machine guns, rotaries and beam lasers state their heat per
                 # second already, so dividing by the cycle would count the
@@ -588,6 +633,7 @@ def _weapon_metrics(
 
     dps = sum(rate["dps"] for rate in rates)
     hps = sum(rate["hps"] for rate in rates)
+    alpha_heat = _alpha_heat_peak(rates, dissipation)
 
     # A loadout that generates no more heat than it sheds runs flat out. The
     # epsilon keeps one that matches its cooling exactly from reading 99.9%.
