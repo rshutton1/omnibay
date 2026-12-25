@@ -6,7 +6,7 @@ quirk list. Ported from `calculateBuild` and its helpers in the reference
 client's `public/app.js`.
 """
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from omnibay.loader import GameData, normalize_faction
 from omnibay import codec
@@ -199,6 +199,29 @@ def actuator_is_removed(component_name: str, item_id: Any, build: Dict[str, Any]
                 & (ACTUATOR_BITS["right_lower_arm_removed"] | ACTUATOR_BITS["right_hand_removed"])
             )
     return False
+
+
+def ecm_components(data: GameData, mech: Dict[str, Any], build: Dict[str, Any]) -> Set[str]:
+    """Components with room for an ECM suite.
+
+    The flag sits on whichever component, or installed omnipod, takes the
+    suite. A couple of variants flag the whole chassis instead.
+    """
+    definition = mech.get("definition") or {}
+    components = definition.get("components") or {}
+    if I.has_flag(definition.get("stats"), "CanEquipECM"):
+        return set(components)
+    installed = build.get("components") or {}
+    return {
+        name
+        for name, component in components.items()
+        if I.has_flag(component, "CanEquipECM")
+        or I.has_flag(data.omnipod((installed.get(name) or {}).get("omnipod")), "CanEquipECM")
+    }
+
+
+def can_equip_masc(mech: Dict[str, Any]) -> bool:
+    return I.has_flag((mech.get("definition") or {}).get("stats"), "CanEquipMASC")
 
 
 def structure_upgrade_tonnage(max_tons: Any, upgrade: Optional[Dict[str, Any]]) -> float:

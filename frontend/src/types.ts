@@ -15,6 +15,28 @@ export interface MechSummary {
   engine_range: [number, number]
 }
 
+/** A quirk the browser can search for. Values are in the unit it is shown in. */
+export interface QuirkOption {
+  label: string
+  percent: boolean
+  /** Heat, cooldown and the like, where a negative value is the good one. */
+  lower_is_better: boolean
+}
+
+/** A browse entry: the summary plus what it can be filtered on, as shipped. */
+export interface MechIndexEntry extends MechSummary {
+  /** Weapon capacity by hardpoint type, then by component. */
+  mounts: Record<string, Record<string, number>>
+  ecm: boolean
+  masc: boolean
+  /** Kph with the largest engine the chassis takes, before pilot skills. */
+  top_speed: number
+  /** `standard`, `hero`, `champion`, `special`, ... */
+  variant_type: string
+  /** Values keyed by position in the index's quirk list. */
+  quirks: Record<string, number>
+}
+
 export interface Hardpoint {
   ID?: number
   Type?: number
@@ -103,6 +125,8 @@ export interface ComponentResult {
   free_slots: number
   hardpoints: Record<string, number>
   hardpoint_capacity: Record<string, number>
+  /** Whether an ECM suite can go here. */
+  ecm: boolean
   armor: number
   rear_armor: number
   max_armor: number
@@ -131,6 +155,8 @@ export interface CalcResult {
     weight_class: string
     max_tons: number
     is_omnimech: boolean
+    /** Whether the chassis takes MASC. */
+    masc: boolean
   }
   tonnage: {
     max: number
@@ -232,6 +258,10 @@ export interface EquipmentItem {
   category: string
   /** Shelf in the catalogue: weapon/ammo class, or `ecm` / `sensor` / `misc` for equipment. */
   group: string
+  /** Part of a particular mech; never the pilot's to install. */
+  built_in: boolean
+  /** `[from, below]` chassis tonnage the item is made for, if limited. */
+  tons_range: [number, number] | null
   stats: Record<string, number | string>
 }
 
@@ -240,6 +270,17 @@ export interface UpgradeOption {
   display_name: string
   faction: string
   stats: Record<string, number | string>
+}
+
+/** One swappable omnipod, as `get_omnipods` lists it. */
+export interface OmnipodOption {
+  id: number
+  /** The variant the pod comes from, e.g. `tbr-a`. */
+  set: string
+  component: string
+  /** `slots` is how many weapons of that type the hardpoint takes. */
+  hardpoints: { type: string; slots: number }[]
+  quirks: Quirk[]
 }
 
 export interface BuildResponse {

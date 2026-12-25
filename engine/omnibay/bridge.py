@@ -244,6 +244,8 @@ def equipment_catalogue(data: GameData) -> List[Dict[str, Any]]:
             "hardpoint_type": I.equipment_hardpoint_type(item),
             "category": item_category(item),
             "group": catalogue_group(item),
+            "built_in": I.is_built_in(item),
+            "tons_range": I.tons_range(item),
             "stats": item.get("stats") or {},
         }
         for item in data.items.values()

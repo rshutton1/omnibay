@@ -3,9 +3,9 @@
 Thin, total functions over raw equipment dicts. They tolerate missing stats
 because the extracted data is not uniformly populated across item families.
 """
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
-from omnibay.constants import AMS_HARDPOINT_TYPE_ID
+from omnibay.constants import AMS_HARDPOINT_TYPE_ID, BUILT_IN_ITEM_IDS
 from omnibay.quirks import finite_number
 
 Item = Dict[str, Any]
@@ -70,6 +70,39 @@ def is_heat_sink(item: Optional[Item]) -> bool:
 def is_ecm(item: Optional[Item]) -> bool:
     """ECM suites share a ctype; nothing else in the equipment list uses it."""
     return bool(item) and item.get("ctype") == "CGECMStats"
+
+
+def is_masc(item: Optional[Item]) -> bool:
+    return item_type(item) == "masc"
+
+
+def is_built_in(item: Optional[Item]) -> bool:
+    """Comes as part of a particular mech, and cannot be bolted onto another."""
+    return bool(item) and item.get("id") in BUILT_IN_ITEM_IDS
+
+
+def tons_range(item: Optional[Item]) -> Optional[List[float]]:
+    """`[from, below]`: the chassis weights an item is made for, if it has any.
+
+    Jump jet classes share their boundaries (Class IV is 40-60 and Class III
+    60-80) and the heavier class takes the shared weight, so the top is
+    exclusive. MASC marks list the last tonnage they fit instead.
+    """
+    stats = _stats(item)
+    if is_jump_jet(item) and "maxTons" in stats:
+        return [finite_number(stats.get("minTons")), finite_number(stats.get("maxTons"))]
+    if is_masc(item) and "TonsMax" in stats:
+        return [finite_number(stats.get("TonsMin")), finite_number(stats.get("TonsMax")) + 1]
+    return None
+
+
+def has_flag(source: Optional[Mapping[str, Any]], name: str) -> bool:
+    """Read a capability flag, whose capitalisation the game files vary."""
+    wanted = name.lower()
+    return any(
+        str(key).lower() == wanted and finite_number(value) > 0
+        for key, value in (source or {}).items()
+    )
 
 
 def ammo_class(item: Optional[Item]) -> str:

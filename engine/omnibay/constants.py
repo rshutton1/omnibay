@@ -130,3 +130,25 @@ COMPONENT_ABBREVIATIONS: Dict[str, str] = {
 # sum of repeating decimals. Anything above the limit at all is invalid in
 # game, and observed drift is ~1e-13, so this only absorbs representation error.
 TONNAGE_EPSILON = 1e-6
+
+# Equipment that exists only as part of particular mechs, or that no variant
+# mounts at all. The game data does not mark it, but no stock loadout ever
+# carries one as an installed item.
+BUILT_IN_ITEM_IDS = frozenset(
+    {
+        1505,  # Partial wing, medium
+        1506,  # Partial wing, heavy
+        1507,  # Improved jump jets, class III
+        1508,  # Improved jump jets, class II
+        1509,  # Partial wing, light
+        1609,  # Clan supercharger
+        1610,  # MASC and supercharger
+        1611,  # MASC and supercharger, Gauntlet
+        1612,  # Clan MASC, Fire Moth
+        1613,  # Supercharger
+        9031,  # Modified ballistic loader, Bane
+        9032,  # Modified missile loader, Naga
+        9033,  # Railgun capacitor, Clan
+        9034,  # Railgun capacitor
+    }
+)

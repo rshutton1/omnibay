@@ -10,7 +10,10 @@ import type {
   BuildState,
   EquipmentItem,
   MechDetail,
+  MechIndexEntry,
   MechSummary,
+  OmnipodOption,
+  QuirkOption,
   UpgradeOption,
 } from '@/types'
 import { callEngine, callEngineSync } from './runtime'
@@ -24,7 +27,8 @@ export interface MechIndex {
     weight_classes: string[]
     generated_from: string
   }
-  mechs: MechSummary[]
+  quirks: QuirkOption[]
+  mechs: MechIndexEntry[]
 }
 
 let indexPromise: Promise<MechIndex> | null = null
@@ -47,6 +51,12 @@ export function loadMechIndex(): Promise<MechIndex> {
 
 export const engine = {
   mech: (reference: string) => callEngine<MechDetail>((m) => m.get_mech(reference)),
+
+  /** Every pod the chassis can mount, keyed by component. */
+  omnipods: (reference: string) =>
+    callEngine<{ chassis: string; components: Record<string, OmnipodOption[]> }>((m) =>
+      m.get_omnipods(reference),
+    ),
 
   stockBuild: (reference: string) => callEngine<BuildResponse>((m) => m.stock_build(reference)),
 

@@ -11,18 +11,21 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import ArmorStepper from '@/components/ArmorStepper.vue'
 import { useEquipmentDrag, type DragPayload } from '@/composables/useEquipmentDrag'
-import type { ComponentResult, DescribedItem } from '@/types'
+import type { ComponentResult, DescribedItem, OmnipodOption } from '@/types'
 
 const props = defineProps<{
   component: ComponentResult
   hasRearArmor: boolean
   /** Highlights this column while an equipment row offers it as a target. */
   targeted?: boolean
+  /** Pods this component can swap between; absent on battlemechs. */
+  pods?: OmnipodOption[]
 }>()
 
 const emit = defineEmits<{
   (event: 'remove-item', index: number): void
   (event: 'set-armor', value: number, rear: boolean): void
+  (event: 'set-omnipod', podId: number): void
   (event: 'lift-item', payload: DragPayload, pointerEvent: PointerEvent): void
   (event: 'hover-weapon', itemId: number | null, x: number, y: number): void
 }>()
@@ -145,6 +148,19 @@ const hardpoints = computed(() =>
     })),
 )
 
+/** "TBR-A · 2E 1M": the variant it comes from and what it mounts. */
+function podLabel(pod: OmnipodOption): string {
+  const mounts = pod.hardpoints
+    .map((hp) => `${hp.slots}${hp.type.charAt(0).toUpperCase()}`)
+    .join(' ')
+  return mounts ? `${pod.set.toUpperCase()} · ${mounts}` : pod.set.toUpperCase()
+}
+
+function onPodChange(event: Event) {
+  const podId = Number((event.target as HTMLSelectElement).value)
+  if (Number.isFinite(podId)) emit('set-omnipod', podId)
+}
+
 // Front and rear armor draw from one pool, so each caps at what the other leaves.
 const unallocatedArmor = computed(() =>
   Math.max(0, props.component.max_armor - props.component.armor - props.component.rear_armor),
@@ -221,6 +237,17 @@ const frontShare = computed(() =>
         </span>
       </span>
     </header>
+
+    <div v-if="pods?.length" class="pod">
+      <select
+        class="mono"
+        :value="component.omnipod ?? ''"
+        :aria-label="`${component.label} omnipod`"
+        @change="onPodChange"
+      >
+        <option v-for="pod in pods" :key="pod.id" :value="pod.id">{{ podLabel(pod) }}</option>
+      </select>
+    </div>
 
     <!-- Armor: one bar, front filled solid and rear hatched, against the cap. -->
     <div class="armor">
@@ -342,6 +369,17 @@ header {
   display: flex;
   gap: 5px;
   font-size: 10px;
+}
+
+/* ---- omnipod ---- */
+.pod {
+  padding: 4px 7px;
+  border-bottom: 1px solid var(--border);
+}
+.pod select {
+  width: 100%;
+  font-size: 10px;
+  padding: 2px 4px;
 }
 
 /* ---- armor ---- */

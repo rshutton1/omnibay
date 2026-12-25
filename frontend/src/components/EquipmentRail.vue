@@ -17,6 +17,8 @@ const props = defineProps<{
   build: BuildState
   result: CalcResult
   faction: string
+  /** Smallest and largest engine rating the chassis takes. */
+  engineRange: [number, number]
 }>()
 
 const emit = defineEmits<{
@@ -44,9 +46,9 @@ const UPGRADE_CATEGORIES = [
 ] as const
 
 const search = ref('')
-const category = ref<string>('weapon')
+const chosen = ref<string>('weapon')
 
-function matchesFaction(item: EquipmentItem): boolean {
+function matchesFaction(item: { faction: string }): boolean {
   if (!item.faction) return true
   const wanted = props.faction.toLowerCase().replace(/\s/g, '')
   return item.faction
@@ -55,31 +57,125 @@ function matchesFaction(item: EquipmentItem): boolean {
     .some((part) => part.replace(/\s/g, '') === wanted)
 }
 
+const components = computed(() => Object.values(props.result.components))
+
+/** Hardpoints of a type, leaving out any taken by weapons built into the mech. */
+function openHardpoints(type: string): number {
+  return components.value.reduce(
+    (total, component) =>
+      total +
+      (component.hardpoint_capacity[type] ?? 0) -
+      component.fixed_items.filter((item) => item.hardpoint_type === type).length,
+    0,
+  )
+}
+
+function builtIn(category: string): number {
+  return components.value.reduce(
+    (total, component) =>
+      total + component.fixed_items.filter((item) => item.category === category).length,
+    0,
+  )
+}
+
+/**
+ * Whether this mech, with the omnipods it has on, could ever mount an item.
+ *
+ * Only what the chassis rules out is hidden. Something that merely does not
+ * fit right now, for want of slots or tonnage, stays listed with its
+ * destinations dimmed.
+ */
+const canMount = computed(() => {
+  const { mech, jump_jets, heat } = props.result
+  const hardpoints = new Set(
+    components.value.flatMap((component) =>
+      Object.keys(component.hardpoint_capacity).filter(
+        (type) => component.hardpoint_capacity[type] > 0,
+      ),
+    ),
+  )
+  const open = new Set([...hardpoints].filter((type) => openHardpoints(type) > 0))
+  const jets = jump_jets.limit > builtIn('jumpjet')
+  const masc = mech.masc && !builtIn('masc')
+  const ecm = components.value.some((component) => component.ecm)
+  const [minRating, maxRating] = props.engineRange
+
+  return (item: EquipmentItem): boolean => {
+    if (item.built_in || !matchesFaction(item)) return false
+    if (item.tons_range) {
+      const [from, below] = item.tons_range
+      if (mech.max_tons < from || mech.max_tons >= below) return false
+    }
+    switch (item.item_type) {
+      case 'weapon':
+        return open.has(item.group)
+      case 'ammo':
+        return hardpoints.has(item.group)
+      case 'jumpjet':
+        return jets
+      case 'masc':
+        return masc
+      case 'engine': {
+        // An omnimech's engine is welded in.
+        const rating = Number(item.stats.rating)
+        return !mech.is_omnimech && rating >= minRating && rating <= maxRating
+      }
+    }
+    if (item.category === 'ecm') return ecm
+    // The heat sink upgrade decides which kind the whole mech uses.
+    if (item.category === 'heatsink') return /double/i.test(item.display_name) === heat.double
+    return true
+  }
+})
+
+const mountable = computed(() => props.equipment.filter(canMount.value))
+
+/** Tabs with something in them for this mech. */
+const tabs = computed(() =>
+  CATEGORIES.filter((entry) => mountable.value.some((item) => item.item_type === entry.value)),
+)
+
+/** The chosen tab, unless a different mech or omnipod has emptied it. */
+const category = computed(() =>
+  tabs.value.some((entry) => entry.value === chosen.value)
+    ? chosen.value
+    : (tabs.value[0]?.value ?? 'weapon'),
+)
+
 const visible = computed(() => {
   const needle = search.value.trim().toLowerCase()
-  return props.equipment
+  return mountable.value
     .filter((item) => item.item_type === category.value)
-    .filter(matchesFaction)
     .filter((item) => !needle || item.display_name.toLowerCase().includes(needle))
     .sort((a, b) => a.display_name.localeCompare(b.display_name))
 })
 
+/** Upgrades for the mech's own tech base, plus whatever it already has. */
+function upgradeOptions(key: (typeof UPGRADE_CATEGORIES)[number]['key']): UpgradeOption[] {
+  return (props.upgrades[key] ?? []).filter(
+    (option) => matchesFaction(option) || option.id === props.build.upgrades[key],
+  )
+}
+
+const usesMissiles = computed(() =>
+  components.value.some((component) => (component.hardpoint_capacity.missile ?? 0) > 0),
+)
+
 /**
- * Shelves within a tab, in MechDB's order. Weapon and ammo shelves are keyed
- * by hardpoint class and only appear when the mech can mount that class, so
- * the list answers "what can this mech carry?" rather than listing the game.
+ * Shelves within a tab, in MechDB's order. Empty ones are left out, so the
+ * list answers "what can this mech carry?" rather than listing the game.
  */
-const SHELVES: Record<string, { key: string; label: string; tone: string; hardpoint?: string }[]> = {
+const SHELVES: Record<string, { key: string; label: string; tone: string }[]> = {
   weapon: [
-    { key: 'energy', label: 'Energy', tone: 'cat-weapon-energy', hardpoint: 'energy' },
-    { key: 'ballistic', label: 'Ballistic', tone: 'cat-weapon-ballistic', hardpoint: 'ballistic' },
-    { key: 'missile', label: 'Missile', tone: 'cat-weapon-missile', hardpoint: 'missile' },
-    { key: 'ams', label: 'AMS', tone: 'cat-weapon-ams', hardpoint: 'ams' },
+    { key: 'energy', label: 'Energy', tone: 'cat-weapon-energy' },
+    { key: 'ballistic', label: 'Ballistic', tone: 'cat-weapon-ballistic' },
+    { key: 'missile', label: 'Missile', tone: 'cat-weapon-missile' },
+    { key: 'ams', label: 'AMS', tone: 'cat-weapon-ams' },
   ],
   ammo: [
-    { key: 'ballistic', label: 'Ballistic ammo', tone: 'cat-weapon-ballistic', hardpoint: 'ballistic' },
-    { key: 'missile', label: 'Missile ammo', tone: 'cat-weapon-missile', hardpoint: 'missile' },
-    { key: 'ams', label: 'AMS ammo', tone: 'cat-weapon-ams', hardpoint: 'ams' },
+    { key: 'ballistic', label: 'Ballistic ammo', tone: 'cat-weapon-ballistic' },
+    { key: 'missile', label: 'Missile ammo', tone: 'cat-weapon-missile' },
+    { key: 'ams', label: 'AMS ammo', tone: 'cat-weapon-ams' },
   ],
   module: [
     { key: 'ecm', label: 'ECM', tone: 'cat-ecm' },
@@ -91,12 +187,6 @@ const SHELVES: Record<string, { key: string; label: string; tone: string; hardpo
   masc: [{ key: 'masc', label: 'MASC', tone: 'cat-masc' }],
 }
 
-function mechHasHardpoint(type: string): boolean {
-  return Object.values(props.result.components).some(
-    (component) => (component.hardpoint_capacity[type] ?? 0) > 0,
-  )
-}
-
 const shelves = computed(() => {
   const defs = SHELVES[category.value] ?? [{ key: 'other', label: 'Other', tone: 'cat-equipment' }]
   const byGroup = new Map<string, EquipmentItem[]>()
@@ -106,7 +196,6 @@ const shelves = computed(() => {
     byGroup.set(item.group, list)
   }
   return defs
-    .filter((shelf) => !shelf.hardpoint || mechHasHardpoint(shelf.hardpoint))
     .map((shelf) => ({ ...shelf, items: byGroup.get(shelf.key) ?? [] }))
     .filter((shelf) => shelf.items.length)
 })
@@ -142,6 +231,7 @@ function fitsIn(item: EquipmentItem, componentName: string): boolean {
   const component = props.result.components[componentName]
   if (!component) return false
   if (component.free_slots < Math.max(1, item.slots)) return false
+  if (item.category === 'ecm' && !component.ecm) return false
   if (!item.hardpoint_type) return true
   const capacity = component.hardpoint_capacity[item.hardpoint_type] ?? 0
   const used = component.hardpoints[item.hardpoint_type] ?? 0
@@ -186,10 +276,10 @@ function toneFor(item: EquipmentItem): string {
       <div class="controls">
         <div class="tabs">
           <button
-            v-for="entry in CATEGORIES"
+            v-for="entry in tabs"
             :key="entry.value"
             :class="{ active: category === entry.value }"
-            @click="category = entry.value"
+            @click="chosen = entry.value"
           >
             {{ entry.label }}
           </button>
@@ -246,9 +336,7 @@ function toneFor(item: EquipmentItem): string {
             </li>
           </ul>
         </section>
-        <p v-if="!shelves.length" class="none faint">
-          {{ visible.length ? 'This mech has no hardpoints for these.' : 'Nothing matches.' }}
-        </p>
+        <p v-if="!shelves.length" class="none faint">Nothing matches.</p>
       </div>
     </section>
 
@@ -260,12 +348,12 @@ function toneFor(item: EquipmentItem): string {
           :value="build.upgrades[entry.key] ?? ''"
           @change="emit('set-upgrade', entry.key, Number(($event.target as HTMLSelectElement).value))"
         >
-          <option v-for="option in upgrades[entry.key] ?? []" :key="option.id" :value="option.id">
+          <option v-for="option in upgradeOptions(entry.key)" :key="option.id" :value="option.id">
             {{ option.display_name }}
           </option>
         </select>
       </label>
-      <label class="check">
+      <label v-if="usesMissiles || build.upgrades.artemis" class="check">
         <input
           type="checkbox"
           :checked="build.upgrades.artemis"
